@@ -35,6 +35,12 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 .msg.ann{background:#e6f1f2;border-left:4px solid var(--teal);padding:6px 8px;margin:4px 0}
 .msg time{color:var(--mute);font-size:12px;margin-right:6px}
 .hide{display:none}
+.dev{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.dev p{margin:0 0 8px;font-size:14px;color:var(--mute)}
+.dev strong{color:var(--ink);font-weight:500}
+.support-row{display:flex;justify-content:flex-end;margin-top:12px}
+.support{display:inline-block;background:#ff38b8;color:#fff;text-decoration:none;font-weight:500;padding:9px 16px;border-radius:4px;border:1px solid #ff38b8}
+.support:hover{filter:brightness(.93)}
 </style></head><body>
 <header><h1>Luni Radio</h1>
 <div class="who"><span>You are <b id="me">...</b></span><button class="alt" id="rename">Change name</button></div></header>
@@ -49,6 +55,12 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 <label>Mode <select id="mode"><option>NFM</option><option>WFM</option><option>AM</option></select></label>
 <button class="alt" id="set">Tune</button></div><p class="note" id="range"></p></div>
 <p class="note" id="lock"></p><p class="note"><span id="count">0</span> listening now. This is not a warning system: keep alerts on and own a real weather radio.</p>
+<div class="dev">
+<p><strong>At the moment you can only listen to a 200 MHz range.</strong></p>
+<p>This is due to the fact that I only have one receiver at the moment. This is a one-person project and it is very difficult to maintain.</p>
+<p>I maintain this project alone and do the best I can to provide a nice and enjoyable experience for the users. Please stand with me, as I will keep improving this project to allow for more listening.</p>
+</div>
+<div class="support-row"><a class="support" href="https://ko-fi.com/E7C02C3KAL" target="_blank" rel="noopener">Support me</a></div>
 <audio id="a" preload="none"></audio></section>
 <section aria-labelledby="h-chat"><h2 id="h-chat">Chat</h2><div id="log" role="log" aria-live="polite"></div>
 <form id="cf" class="row"><input id="ci" maxlength="300" placeholder="Say something" style="flex:1;min-width:0" autocomplete="off"><button>Send</button></form>
