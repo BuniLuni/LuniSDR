@@ -65,6 +65,12 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 <section aria-labelledby="h-chat"><h2 id="h-chat">Chat</h2><div id="log" role="log" aria-live="polite"></div>
 <form id="cf" class="row"><input id="ci" maxlength="300" placeholder="Say something" style="flex:1;min-width:0" autocomplete="off"><button>Send</button></form>
 <p class="note" id="cerr"></p></section></main>
+<dialog id="ol" style="border:2px solid var(--ink);border-radius:6px;padding:18px;background:var(--panel);color:var(--ink)">
+<form id="olf" method="dialog"><h2>Owner login</h2>
+<div class="row"><label>Email <input id="oe" type="email" autocomplete="username" required></label></div>
+<div class="row"><label>Password <input id="op" type="password" autocomplete="current-password" required></label></div>
+<p class="note" id="oerr"></p>
+<div class="row"><button type="submit">Log in</button><button type="button" class="alt" id="oc">Cancel</button></div></form></dialog>
 <script>
 const SB_URL="https://jmbpnojablrsqvmyjaru.supabase.co",SB_KEY="sb_publishable_PmCK_JeZ_OT9FCftEXrulQ_UxKQ8Eak";
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
@@ -182,9 +188,13 @@ async function loadChat(){
 }
 $("cf").onsubmit=async e=>{
   e.preventDefault();const t=$("ci").value.trim();if(!t)return;$("cerr").textContent="";
-  if(t.toLowerCase()==="/clear"&&me&&me.username==="luni"){
+  const cmd=t.toLowerCase();
+  if(cmd==="/login"){$("ci").value="";$("oerr").textContent="";$("ol").showModal();return}
+  if(cmd==="/logout"){await sb.auth.signOut();location.reload();return}
+  if(cmd==="/clear"){
     const c=await sb.rpc("radio_clear_chat");
-    if(c.error)$("cerr").textContent=c.error.message;else{$("ci").value="";$("log").textContent=""}
+    if(c.error)$("cerr").textContent=/owner only/i.test(c.error.message)?"Owner only. Type /login to log in as the owner.":c.error.message;
+    else{$("ci").value="";$("log").textContent=""}
     return;
   }
   const r=await sb.rpc("radio_send",{msg:t});
@@ -194,6 +204,13 @@ $("rename").onclick=async()=>{
   const n=prompt("Pick a name: 3 to 20 letters, numbers, _ . or -",me.username);if(n===null)return;
   const r=await sb.rpc("radio_set_name",{new_name:n.trim()});
   if(r.error)alert(r.error.message);else{me=r.data;$("me").textContent=me.username}
+};
+$("oc").onclick=()=>$("ol").close();
+$("olf").onsubmit=async e=>{
+  e.preventDefault();$("oerr").textContent="";
+  const r=await sb.auth.signInWithPassword({email:$("oe").value.trim(),password:$("op").value});
+  if(r.error){$("oerr").textContent=r.error.message;return}
+  location.reload();
 };
 boot();
 </script></body></html>
