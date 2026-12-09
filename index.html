@@ -57,7 +57,7 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 <p class="note" id="lock"></p><p class="note"><span id="count">0</span> listening now. This is not a warning system: keep alerts on and own a real weather radio.</p>
 <div class="dev">
 <p><strong>At the moment you can only listen to a 200 MHz range.</strong></p>
-<p>This is due to the fact that I only have one receiver at the moment. This is a one-person project in the soon future there will be more support for a wider band of frequencys.</p>
+<p>This is due to the fact that I only have one receiver at the moment. This is a one-person project and it is very difficult to maintain.</p>
 <p>I maintain this project alone and do the best I can to provide a nice and enjoyable experience for the users. Please stand with me, as I will keep improving this project to allow for more listening.</p>
 </div>
 <div class="support-row"><a class="support" href="https://ko-fi.com/E7C02C3KAL" target="_blank" rel="noopener">Support me</a></div>
@@ -86,7 +86,8 @@ async function boot(){
   await loadSettings();await loadBan();await loadChat();count();setInterval(count,20000);
   sb.channel("settings").on("postgres_changes",{event:"*",schema:"public",table:"radio_settings"},()=>loadSettings()).subscribe();
   sb.channel("bans").on("postgres_changes",{event:"*",schema:"public",table:"radio_bans"},()=>loadBan()).subscribe();
-  sb.channel("chat").on("postgres_changes",{event:"INSERT",schema:"public",table:"radio_messages"},e=>addMsg(e.new,true)).subscribe();
+  sb.channel("chat").on("postgres_changes",{event:"INSERT",schema:"public",table:"radio_messages"},e=>addMsg(e.new,true))
+    .on("postgres_changes",{event:"DELETE",schema:"public",table:"radio_messages"},()=>loadChat()).subscribe();
 }
 async function loadSettings(){
   const r=await sb.from("radio_settings").select("*").eq("id",1).single();if(r.error)return;
@@ -181,6 +182,11 @@ async function loadChat(){
 }
 $("cf").onsubmit=async e=>{
   e.preventDefault();const t=$("ci").value.trim();if(!t)return;$("cerr").textContent="";
+  if(t.toLowerCase()==="/clear"&&me&&me.username==="luni"){
+    const c=await sb.rpc("radio_clear_chat");
+    if(c.error)$("cerr").textContent=c.error.message;else{$("ci").value="";$("log").textContent=""}
+    return;
+  }
   const r=await sb.rpc("radio_send",{msg:t});
   if(r.error)$("cerr").textContent=r.error.message;else $("ci").value="";
 };
