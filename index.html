@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luni Radio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--bg:#e4e9e5;--panel:#f4f6f3;--ink:#17232b;--mute:#5d6b70;--line:#bcc8c4;--teal:#1f6f78;--needle:#c8322b;--ok:#2b7a4b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "IBM Plex Sans",sans-serif}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 20px;border-bottom:2px solid var(--ink)}
+h1{margin:0;font:700 26px "Barlow Condensed",sans-serif;letter-spacing:.02em}
+.who{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;max-width:1100px;margin:20px auto;padding:0 20px}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:18px}
+h2{margin:0 0 10px;font:700 20px "Barlow Condensed",sans-serif}
+.dial{font:700 clamp(56px,12vw,96px)/1 "Barlow Condensed",sans-serif;display:flex;align-items:baseline;gap:10px}
+.dial small{font-size:.3em;color:var(--mute)}
+.state{display:inline-flex;align-items:center;gap:8px;font-weight:500}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--mute)}
+.on .dot{background:var(--needle);box-shadow:0 0 0 4px #c8322b33}
+button,input,select{font:inherit;padding:9px 12px;border:1px solid var(--ink);border-radius:4px;background:#fff;color:var(--ink)}
+button{cursor:pointer;background:var(--ink);color:#fff}button.alt{background:#fff;color:var(--ink)}
+button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}
+.note{color:var(--mute);font-size:14px;margin:6px 0}
+.alert{background:#fff3cd;border:1px solid #d4a72c;padding:8px 10px;border-radius:4px;margin:8px 0}
+.bad{background:#fde2e0;border-color:var(--needle)}
+#log{height:46vh;min-height:260px;overflow-y:auto;border:1px solid var(--line);background:#fff;border-radius:4px;padding:8px}
+.msg{padding:3px 0;word-break:break-word}.msg b{font-weight:500}
+.tag{color:var(--needle);font-weight:700}
+.msg.ann{background:#e6f1f2;border-left:4px solid var(--teal);padding:6px 8px;margin:4px 0}
+.msg time{color:var(--mute);font-size:12px;margin-right:6px}
+.hide{display:none}
+</style></head><body>
+<header><h1>Luni Radio</h1>
+<div class="who"><span>You are <b id="me">...</b></span><button class="alt" id="rename">Change name</button></div></header>
+<main>
+<section aria-labelledby="h-listen"><h2 id="h-listen">Listen</h2>
+<div class="dial"><span id="freq">---.---</span><small>MHz</small></div>
+<div class="state" id="state"><span class="dot"></span><span id="stateText">Not listening</span></div>
+<div id="notice"></div>
+<div class="row"><button id="play">Listen</button><button class="alt" id="stop" disabled>Stop</button>
+<label>Volume <input id="vol" type="range" min="0" max="100" value="80"></label></div>
+<div id="tune" class="hide"><div class="row"><label>Frequency (MHz) <input id="fin" inputmode="decimal" size="9"></label>
+<label>Mode <select id="mode"><option>NFM</option><option>WFM</option><option>AM</option></select></label>
+<button class="alt" id="set">Tune</button></div><p class="note" id="range"></p></div>
+<p class="note" id="lock"></p><p class="note"><span id="count">0</span> listening now. This is not a warning system: keep alerts on and own a real weather radio.</p>
+<audio id="a" preload="none"></audio></section>
+<section aria-labelledby="h-chat"><h2 id="h-chat">Chat</h2><div id="log" role="log" aria-live="polite"></div>
+<form id="cf" class="row"><input id="ci" maxlength="300" placeholder="Say something" style="flex:1;min-width:0" autocomplete="off"><button>Send</button></form>
+<p class="note" id="cerr"></p></section></main>
+<script>
+const SB_URL="https://jmbpnojablrsqvmyjaru.supabase.co",SB_KEY="sb_publishable_PmCK_JeZ_OT9FCftEXrulQ_UxKQ8Eak";
+const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
+const $=i=>document.getElementById(i);
+let me=null,S=null,ban=null,listening=false,hz=null,mode="NFM",restart=null;
+
+function el(p,t,txt,cls){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;p.appendChild(e);return e}
+function note(msg,bad){const n=$("notice");n.textContent="";if(msg){el(n,"div",msg,"alert"+(bad?" bad":""))}}
+const fmt=h=>(h/1e6).toFixed(3);
+const activeBan=()=>ban&&ban.some(b=>b.kind==="listen"&&(!b.expires_at||new Date(b.expires_at)>new Date()));
+const chatBan=()=>ban&&ban.some(b=>b.kind==="chat"&&(!b.expires_at||new Date(b.expires_at)>new Date()));
+
+async function boot(){
+  let {data:{session}}=await sb.auth.getSession();
+  if(!session){const r=await sb.auth.signInAnonymously();if(r.error){note("Could not sign in: "+r.error.message,true);return}}
+  const p=await sb.rpc("radio_ensure_profile");
+  if(p.error){note(p.error.message,true);return}
+  me=p.data;$("me").textContent=me.username;
+  await loadSettings();await loadBan();await loadChat();count();setInterval(count,20000);
+  sb.channel("settings").on("postgres_changes",{event:"*",schema:"public",table:"radio_settings"},()=>loadSettings()).subscribe();
+  sb.channel("bans").on("postgres_changes",{event:"*",schema:"public",table:"radio_bans"},()=>loadBan()).subscribe();
+  sb.channel("chat").on("postgres_changes",{event:"INSERT",schema:"public",table:"radio_messages"},e=>addMsg(e.new,true)).subscribe();
+}
+async function loadSettings(){
+  const r=await sb.from("radio_settings").select("*").eq("id",1).single();if(r.error)return;
+  const was=S;S=r.data;
+  if(S.mode==="locked"||hz===null||(was&&was.locked_freq_hz!==S.locked_freq_hz&&S.mode==="locked"))hz=S.locked_freq_hz;
+  if(S.mode==="locked")mode=S.locked_demod;
+  if(S.mode==="open"&&(hz<S.center_hz-S.window_hz/2||hz>S.center_hz+S.window_hz/2))hz=S.center_hz;
+  draw();
+  if(listening&&(!S.site_open||!S.stream_url))stop("The station went offline.");
+  else if(listening&&was&&(was.stream_url!==S.stream_url||(S.mode==="locked"&&(was.mode!=="locked"||was.locked_freq_hz!==S.locked_freq_hz))))start();
+  else if(listening)paintState();
+}
+async function loadBan(){
+  const r=await sb.from("radio_bans").select("*").eq("user_id",me.user_id);ban=r.data||[];
+  if(activeBan()){stop("You have been removed from the radio.",true)}
+  $("ci").disabled=chatBan();$("ci").placeholder=chatBan()?"You are muted in the chat":"Say something";draw();
+}
+function draw(){
+  if(!S)return;
+  $("freq").textContent=fmt(hz||S.locked_freq_hz);
+  const open=S.mode==="open";$("tune").classList.toggle("hide",!open);
+  $("lock").textContent=open?"":"The owner has the radio on one frequency right now.";
+  if(open){const lo=S.center_hz-S.window_hz/2,hi=S.center_hz+S.window_hz/2;
+    $("range").textContent="You can tune "+fmt(lo)+" to "+fmt(hi)+" MHz. Some ranges are blocked.";
+    if(document.activeElement!==$("fin"))$("fin").value=fmt(hz);$("mode").value=mode}
+  $("play").disabled=!S.site_open||!S.stream_url||activeBan()||listening;
+  if(!S.site_open)note("The station is closed right now.");
+  else if(!S.stream_url)note("The station is offline. The owner's computer is not connected.");
+  else if(activeBan())note("You have been removed from the radio.",true);
+  else if(!listening)note("");
+  paintState();
+}
+function paintState(){
+  const st=$("state");st.classList.toggle("on",listening);
+  $("stateText").textContent=!listening?"Not listening":S&&S.radio_muted?"Announcement playing":"Listening";
+  $("stop").disabled=!listening;
+}
+function start(){
+  if(!S||!S.stream_url||activeBan())return;
+  sb.auth.getSession().then(({data:{session}})=>{
+    if(!session)return;
+    const a=$("a");
+    let u=S.stream_url.replace(/\/+$/,"")+"/audio.wav?token="+encodeURIComponent(session.access_token);
+    if(S.mode==="open")u+="&freq="+hz+"&mode="+mode;
+    a.src=u;a.volume=$("vol").value/100;
+    a.play().then(()=>{listening=true;note("");paintState();draw()}).catch(()=>{note("Could not start audio. Tap Listen again.",true)});
+    clearTimeout(restart);restart=setTimeout(()=>{if(listening)start()},50*60*1000);
+  });
+}
+function stop(msg,bad){
+  listening=false;clearTimeout(restart);const a=$("a");a.pause();a.removeAttribute("src");a.load();
+  if(msg)note(msg,bad);paintState();$("play").disabled=!S||!S.site_open||!S.stream_url||activeBan();
+}
+$("play").onclick=start;$("stop").onclick=()=>stop();
+$("vol").oninput=()=>{$("a").volume=$("vol").value/100};
+$("a").onerror=()=>{if(listening)stop("Lost the station. It may be offline, or you were removed.",true)};
+$("a").onended=()=>{if(listening)stop("The stream ended.")};
+
+$("set").onclick=()=>{
+  const v=parseFloat($("fin").value.replace(",","."));if(!isFinite(v)){note("Enter a frequency in MHz, like 162.550",true);return}
+  const f=Math.round(v*1e6),lo=S.center_hz-S.window_hz/2,hi=S.center_hz+S.window_hz/2;
+  if(f<lo||f>hi){note("Pick a frequency between "+fmt(lo)+" and "+fmt(hi)+" MHz.",true);return}
+  const bl=(S.blocked_ranges||[]).find(r=>f>=r.from&&f<=r.to);
+  if(bl){note("That range is blocked"+(bl.why?" ("+bl.why+")":"")+".",true);return}
+  hz=f;mode=$("mode").value;note("");draw();if(listening)start();
+};
+
+async function count(){const r=await sb.rpc("radio_listener_count");if(!r.error)$("count").textContent=r.data}
+
+function addMsg(m,live){
+  const log=$("log"),stick=log.scrollTop+log.clientHeight>=log.scrollHeight-40;
+  const d=el(log,"div",null,"msg"+(m.kind==="announcement"?" ann":""));
+  el(d,"time",new Date(m.created_at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}));
+  if(m.kind==="announcement")el(d,"b","Announcement: ");
+  else{el(d,"b",m.username);if(m.is_owner)el(d,"span"," (owner)","tag");el(d,"span",": ")}
+  el(d,"span",m.body);
+  if(live&&stick||!live)log.scrollTop=log.scrollHeight;
+  while(log.children.length>200)log.removeChild(log.firstChild);
+}
+async function loadChat(){
+  const r=await sb.from("radio_messages").select("*").order("created_at",{ascending:false}).limit(60);
+  $("log").textContent="";(r.data||[]).reverse().forEach(m=>addMsg(m,false));
+}
+$("cf").onsubmit=async e=>{
+  e.preventDefault();const t=$("ci").value.trim();if(!t)return;$("cerr").textContent="";
+  const r=await sb.rpc("radio_send",{msg:t});
+  if(r.error)$("cerr").textContent=r.error.message;else $("ci").value="";
+};
+$("rename").onclick=async()=>{
+  const n=prompt("Pick a name: 3 to 20 letters, numbers, _ . or -",me.username);if(n===null)return;
+  const r=await sb.rpc("radio_set_name",{new_name:n.trim()});
+  if(r.error)alert(r.error.message);else{me=r.data;$("me").textContent=me.username}
+};
+boot();
+</script></body></html>
