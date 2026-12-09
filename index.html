@@ -120,9 +120,18 @@ function start(){
     let u=S.stream_url.replace(/\/+$/,"")+"/audio.wav?token="+encodeURIComponent(session.access_token);
     if(S.mode==="open")u+="&freq="+hz+"&mode="+mode;
     a.src=u;a.volume=$("vol").value/100;
-    a.play().then(()=>{listening=true;note("");paintState();draw()}).catch(()=>{note("Could not start audio. Tap Listen again.",true)});
+    a.play().then(()=>{listening=true;note("");paintState();draw()}).catch(()=>diagnose(u));
     clearTimeout(restart);restart=setTimeout(()=>{if(listening)start()},50*60*1000);
   });
+}
+async function diagnose(u){
+  const ac=new AbortController();
+  try{
+    const r=await fetch(u,{signal:ac.signal});
+    if(r.ok){ac.abort();note("The station answered but the browser could not play it. Tap Listen again.",true)}
+    else note((await r.text())||("The station returned error "+r.status),true);
+  }catch(e){note("Cannot reach the station. The owner's computer or tunnel may be offline.",true)}
+  stop(null);
 }
 function stop(msg,bad){
   listening=false;clearTimeout(restart);const a=$("a");a.pause();a.removeAttribute("src");a.load();
