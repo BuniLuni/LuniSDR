@@ -131,13 +131,17 @@ async function loadSettings(){
   const r=await sb.from("radio_settings").select("*").eq("id",1).single();if(r.error)return;
   const was=S;S=r.data;
   if(S.mode==="locked"||hz===null||(was&&was.locked_freq_hz!==S.locked_freq_hz&&S.mode==="locked"))hz=S.locked_freq_hz;
-  if(S.mode==="locked")mode=S.locked_demod;
+  const demodMoved=!!(was&&was.locked_demod!==S.locked_demod);
+  if(S.mode==="locked"||!was||demodMoved)mode=S.locked_demod;
   const moved=!!(was&&S.mode==="open"&&was.center_hz!==S.center_hz);let outside=false;
   if(S.mode==="open"&&Math.abs(hz-S.center_hz)>half()){hz=S.center_hz;outside=true}
+  if(S.mode==="open"&&mode==="WFM"&&Math.abs(hz-S.center_hz)>2000)hz=S.center_hz;      // Wide FM only works at the centre
   draw();
   if(listening&&moved&&outside&&S.site_open&&S.stream_url)scheduleRetune();
   else if(listening&&(!S.site_open||!S.stream_url))stop("The station went offline.");
   else if(listening&&was&&(was.stream_url!==S.stream_url||(S.mode==="locked"&&(was.mode!=="locked"||was.locked_freq_hz!==S.locked_freq_hz))))start();
+  else if(listening&&demodMoved&&S.mode==="locked")scheduleRetune("Mode changed to "+S.locked_demod+". Retuning...");
+  else if(listening&&demodMoved)start();
   else if(listening)paintState();
 }
 async function loadBan(){
@@ -201,6 +205,7 @@ $("set").onclick=()=>{
   if(f<lo||f>hi){note("Pick a frequency between "+fmt(lo)+" and "+fmt(hi)+" MHz.",true);return}
   const bl=(S.blocked_ranges||[]).find(r=>f>=r.from&&f<=r.to);
   if(bl){note("That range is blocked"+(bl.why?" ("+bl.why+")":"")+".",true);return}
+  if($("mode").value==="WFM"&&Math.abs(f-S.center_hz)>2000){note("Wide FM only works at the centre frequency, "+fmt(S.center_hz)+" MHz.",true);return}
   hz=f;mode=$("mode").value;note("");draw();if(listening)start();
 };
 
@@ -306,8 +311,8 @@ function moveText(){
   const m=lastMove&&Date.now()-lastMove.at<15000?lastMove:null;
   return m?"Radio is moving to "+fmt(m.freq)+" MHz per request of "+m.name+" ("+how(m.by)+"). Retuning...":"Radio is moving to "+fmt(S.center_hz)+" MHz. Retuning...";
 }
-function scheduleRetune(){
-  clearTimeout(retune);note(moveText());
+function scheduleRetune(text){
+  clearTimeout(retune);note(text||moveText());
   retune=setTimeout(()=>{retune=null;note("");if(listening)start()},4500);
 }
 function onReq(e){
