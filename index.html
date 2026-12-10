@@ -35,6 +35,10 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 .msg.ann{background:#e6f1f2;border-left:4px solid var(--teal);padding:6px 8px;margin:4px 0}
 .msg time{color:var(--mute);font-size:12px;margin-right:6px}
 .hide{display:none}
+.reqbox{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+.reqbox h3{margin:0 0 6px;font:700 18px "Barlow Condensed",sans-serif}
+.rq{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;font-size:14px;border-bottom:1px solid var(--line)}
+.rq button{padding:3px 8px;font-size:13px}.rq.mine{font-weight:500}
 .dev{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 .dev p{margin:0 0 8px;font-size:14px;color:var(--mute)}
 .dev strong{color:var(--ink);font-weight:500}
@@ -54,6 +58,11 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 <div id="tune" class="hide"><div class="row"><label>Frequency (MHz) <input id="fin" inputmode="decimal" size="9"></label>
 <label>Mode <select id="mode"><option>NFM</option><option>WFM</option><option>AM</option></select></label>
 <button class="alt" id="set">Tune</button></div><p class="note" id="range"></p></div>
+<div class="reqbox"><h3>Request a frequency</h3>
+<p class="note">The radio can only listen to one range about 200 kHz wide at a time. Ask for a frequency and, once your request is accepted, the range moves there for everyone.</p>
+<p class="note" id="rwhy"></p><p class="note" id="rauto"></p><p class="note" id="rcap"></p>
+<form id="rf" class="row"><label>Frequency (MHz) <input id="rin" inputmode="decimal" size="9" autocomplete="off"></label><button id="rbtn">Request</button></form>
+<p class="note" id="rerr"></p><p class="note" id="rmsg"></p><div id="rlist"></div></div>
 <p class="note" id="lock"></p><p class="note"><span id="count">0</span> listening now. This is not a warning system: keep alerts on and own a real weather radio.</p>
 <div class="dev">
 <p><strong>At the moment you can only listen to a 200 MHz range.</strong></p>
@@ -75,12 +84,14 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 const SB_URL="https://jmbpnojablrsqvmyjaru.supabase.co",SB_KEY="sb_publishable_PmCK_JeZ_OT9FCftEXrulQ_UxKQ8Eak";
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const $=i=>document.getElementById(i);
-let me=null,S=null,ban=null,listening=false,hz=null,mode="NFM",restart=null;
+let me=null,S=null,ban=null,listening=false,hz=null,mode="NFM",restart=null,reqs=[],mySecs=0,retune=null;
+const HALF=100000,half=()=>Math.min(S.window_hz/2,HALF);
 
 function el(p,t,txt,cls){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;p.appendChild(e);return e}
 function note(msg,bad){const n=$("notice");n.textContent="";if(msg){el(n,"div",msg,"alert"+(bad?" bad":""))}}
 const fmt=h=>(h/1e6).toFixed(3);
 const activeBan=()=>ban&&ban.some(b=>b.kind==="listen"&&(!b.expires_at||new Date(b.expires_at)>new Date()));
+const reqBan=()=>ban&&ban.some(b=>b.kind==="request"&&(!b.expires_at||new Date(b.expires_at)>new Date()));
 const chatBan=()=>ban&&ban.some(b=>b.kind==="chat"&&(!b.expires_at||new Date(b.expires_at)>new Date()));
 
 async function boot(){
@@ -89,20 +100,23 @@ async function boot(){
   const p=await sb.rpc("radio_ensure_profile");
   if(p.error){note(p.error.message,true);return}
   me=p.data;$("me").textContent=me.username;
-  await loadSettings();await loadBan();await loadChat();count();setInterval(count,20000);
+  await loadSettings();await loadBan();await loadChat();await loadMine();await loadReqs();count();setInterval(count,20000);setInterval(loadMine,60000);setInterval(tickReq,1000);
   sb.channel("settings").on("postgres_changes",{event:"*",schema:"public",table:"radio_settings"},()=>loadSettings()).subscribe();
   sb.channel("bans").on("postgres_changes",{event:"*",schema:"public",table:"radio_bans"},()=>loadBan()).subscribe();
   sb.channel("chat").on("postgres_changes",{event:"INSERT",schema:"public",table:"radio_messages"},e=>addMsg(e.new,true))
     .on("postgres_changes",{event:"DELETE",schema:"public",table:"radio_messages"},()=>loadChat()).subscribe();
+  sb.channel("reqs").on("postgres_changes",{event:"*",schema:"public",table:"radio_requests"},onReq).subscribe();
 }
 async function loadSettings(){
   const r=await sb.from("radio_settings").select("*").eq("id",1).single();if(r.error)return;
   const was=S;S=r.data;
   if(S.mode==="locked"||hz===null||(was&&was.locked_freq_hz!==S.locked_freq_hz&&S.mode==="locked"))hz=S.locked_freq_hz;
   if(S.mode==="locked")mode=S.locked_demod;
-  if(S.mode==="open"&&(hz<S.center_hz-S.window_hz/2||hz>S.center_hz+S.window_hz/2))hz=S.center_hz;
+  const moved=!!(was&&S.mode==="open"&&was.center_hz!==S.center_hz);let outside=false;
+  if(S.mode==="open"&&Math.abs(hz-S.center_hz)>half()){hz=S.center_hz;outside=true}
   draw();
-  if(listening&&(!S.site_open||!S.stream_url))stop("The station went offline.");
+  if(listening&&moved&&outside&&S.site_open&&S.stream_url)scheduleRetune();
+  else if(listening&&(!S.site_open||!S.stream_url))stop("The station went offline.");
   else if(listening&&was&&(was.stream_url!==S.stream_url||(S.mode==="locked"&&(was.mode!=="locked"||was.locked_freq_hz!==S.locked_freq_hz))))start();
   else if(listening)paintState();
 }
@@ -116,7 +130,7 @@ function draw(){
   $("freq").textContent=fmt(hz||S.locked_freq_hz);
   const open=S.mode==="open";$("tune").classList.toggle("hide",!open);
   $("lock").textContent=open?"":"The owner has the radio on one frequency right now.";
-  if(open){const lo=S.center_hz-S.window_hz/2,hi=S.center_hz+S.window_hz/2;
+  if(open){const lo=S.center_hz-half(),hi=S.center_hz+half();
     $("range").textContent="You can tune "+fmt(lo)+" to "+fmt(hi)+" MHz. Some ranges are blocked.";
     if(document.activeElement!==$("fin"))$("fin").value=fmt(hz);$("mode").value=mode}
   $("play").disabled=!S.site_open||!S.stream_url||activeBan()||listening;
@@ -124,7 +138,7 @@ function draw(){
   else if(!S.stream_url)note("The station is offline. The owner's computer is not connected.");
   else if(activeBan())note("You have been removed from the radio.",true);
   else if(!listening)note("");
-  paintState();
+  paintState();drawReq();
 }
 function paintState(){
   const st=$("state");st.classList.toggle("on",listening);
@@ -153,17 +167,17 @@ async function diagnose(u){
   stop(null);
 }
 function stop(msg,bad){
-  listening=false;clearTimeout(restart);const a=$("a");a.pause();a.removeAttribute("src");a.load();
+  listening=false;clearTimeout(restart);clearTimeout(retune);retune=null;const a=$("a");a.pause();a.removeAttribute("src");a.load();
   if(msg)note(msg,bad);paintState();$("play").disabled=!S||!S.site_open||!S.stream_url||activeBan();
 }
 $("play").onclick=start;$("stop").onclick=()=>stop();
 $("vol").oninput=()=>{$("a").volume=$("vol").value/100};
-$("a").onerror=()=>{if(listening)stop("Lost the station. It may be offline, or you were removed.",true)};
+$("a").onerror=()=>{if(listening&&!retune)stop("Lost the station. It may be offline, or you were removed.",true)};
 $("a").onended=()=>{if(listening)stop("The stream ended.")};
 
 $("set").onclick=()=>{
   const v=parseFloat($("fin").value.replace(",","."));if(!isFinite(v)){note("Enter a frequency in MHz, like 162.550",true);return}
-  const f=Math.round(v*1e6),lo=S.center_hz-S.window_hz/2,hi=S.center_hz+S.window_hz/2;
+  const f=Math.round(v*1e6),lo=S.center_hz-half(),hi=S.center_hz+half();
   if(f<lo||f>hi){note("Pick a frequency between "+fmt(lo)+" and "+fmt(hi)+" MHz.",true);return}
   const bl=(S.blocked_ranges||[]).find(r=>f>=r.from&&f<=r.to);
   if(bl){note("That range is blocked"+(bl.why?" ("+bl.why+")":"")+".",true);return}
@@ -203,7 +217,7 @@ $("cf").onsubmit=async e=>{
 $("rename").onclick=async()=>{
   const n=prompt("Pick a name: 3 to 20 letters, numbers, _ . or -",me.username);if(n===null)return;
   const r=await sb.rpc("radio_set_name",{new_name:n.trim()});
-  if(r.error)alert(r.error.message);else{me=r.data;$("me").textContent=me.username}
+  if(r.error)alert(r.error.message);else{me=r.data;$("me").textContent=me.username;drawReq()}
 };
 $("oc").onclick=()=>$("ol").close();
 $("olf").onsubmit=async e=>{
@@ -212,5 +226,67 @@ $("olf").onsubmit=async e=>{
   if(r.error){$("oerr").textContent=r.error.message;return}
   location.reload();
 };
+/* ---------- frequency requests ---------- */
+const isGuest=()=>!me||/^guest_/i.test(me.username);
+const fm=m=>m>=60&&m%60===0?(m/60)+" h":m+" min";
+function ago(t){const m=Math.max(0,Math.round((Date.now()-new Date(t))/60000));return m<1?"just now":m<60?m+" min ago":Math.floor(m/60)+" h ago"}
+async function loadMine(){
+  const r=await sb.from("radio_profiles").select("listen_seconds").eq("user_id",me.user_id).maybeSingle();
+  if(r.data){mySecs=r.data.listen_seconds||0;drawReq()}
+}
+async function loadReqs(){
+  const r=await sb.from("radio_requests").select("*").eq("status","pending").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:true}).limit(50);
+  if(!r.error){reqs=r.data||[];drawReq()}
+}
+function tickReq(){
+  const a=$("rauto");if(!S||S.mode!=="open"){a.textContent="";return}
+  if(!S.req_auto){a.textContent="The owner accepts or declines each request by hand.";return}
+  let t="Requests are accepted automatically every "+fm(S.req_auto_minutes)+", oldest first.";
+  if(S.req_auto_next){const s=Math.max(0,Math.round((new Date(S.req_auto_next)-Date.now())/1000));t+=" Next one in "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+"."}
+  a.textContent=t;
+}
+function drawReq(){
+  if(!S||!me)return;
+  let why="";
+  if(S.mode!=="open")why="Requests are off while the owner has the radio on one frequency.";
+  else if(!S.site_open)why="The station is closed right now.";
+  else if(activeBan())why="You have been removed from the radio.";
+  else if(reqBan())why="You cannot make requests right now.";
+  else if(isGuest())why="Pick your own name first (Change name) to request frequencies.";
+  $("rwhy").textContent=why;$("rin").disabled=$("rbtn").disabled=!!why;
+  const mine=reqs.filter(x=>x.user_id===me.user_id),cap=mySecs>=1800?10:1;
+  $("rcap").textContent=why?"":"You can have "+(cap===10?"up to 10 requests":"1 request")+" waiting ("+mine.length+" used)."+(cap===1?" Listen for 30 minutes in total ("+Math.floor(mySecs/60)+" so far) to unlock up to 10 at a time.":"");
+  const L=$("rlist");L.textContent="";
+  if(S.mode==="open"){
+    if(!reqs.length)el(L,"div","No requests waiting.","note");
+    reqs.forEach(x=>{
+      const own=x.user_id===me.user_id,d=el(L,"div",null,"rq"+(own?" mine":""));
+      el(d,"span",fmt(x.freq_hz)+" MHz  ·  "+x.username+"  ·  "+ago(x.created_at));
+      if(own){const b=el(d,"button","Cancel","alt");b.onclick=async()=>{const r=await sb.rpc("radio_cancel_request",{rid:x.id});if(r.error)$("rerr").textContent=r.error.message;loadReqs()}}
+    });
+  }
+  tickReq();
+}
+$("rf").onsubmit=async e=>{
+  e.preventDefault();$("rerr").textContent="";$("rmsg").textContent="";
+  const v=parseFloat($("rin").value.replace(",","."));
+  if(!isFinite(v)){$("rerr").textContent="Enter a frequency in MHz, like 162.550";return}
+  const r=await sb.rpc("radio_request_freq",{want_hz:Math.round(v*1e6)});
+  if(r.error)$("rerr").textContent=r.error.message;
+  else{$("rin").value="";$("rmsg").textContent="Request sent for "+fmt(r.data.freq_hz)+" MHz.";loadReqs()}
+};
+function scheduleRetune(){
+  clearTimeout(retune);note("The owner moved the radio. Retuning...");
+  retune=setTimeout(()=>{retune=null;note("");if(listening)start()},4500);
+}
+function onReq(e){
+  loadReqs();
+  const n=e.new;if(!n||!me||e.eventType!=="UPDATE"||n.user_id!==me.user_id)return;
+  const f=fmt(n.freq_hz)+" MHz";
+  if(n.status==="accepted"){$("rmsg").textContent="Your request for "+f+" was accepted.";hz=n.freq_hz;draw();if(listening)scheduleRetune()}
+  else if(n.status==="declined")$("rmsg").textContent="Your request for "+f+" was declined"+(n.note?" ("+n.note+")":"")+".";
+  else if(n.status==="covered")$("rmsg").textContent=f+" is now inside the radio's range. Tune to it.";
+  else if(n.status==="expired")$("rmsg").textContent="Your request for "+f+" expired.";
+}
 boot();
 </script></body></html>
