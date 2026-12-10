@@ -108,7 +108,7 @@ async function boot(){
   const p=await sb.rpc("radio_ensure_profile");
   if(p.error){note(p.error.message,true);return}
   me=p.data;$("me").textContent=me.username;
-  await loadSettings();await loadBan();await loadChat();await loadMine();await loadReqs();count();setInterval(count,20000);setInterval(loadMine,60000);setInterval(tickReq,1000);
+  await loadSettings();await loadBan();await loadChat();await loadMine();await loadReqs();count();setInterval(count,20000);setInterval(loadMine,60000);setInterval(loadReqs,15000);setInterval(tickReq,1000);
   sb.channel("settings").on("postgres_changes",{event:"*",schema:"public",table:"radio_settings"},()=>loadSettings()).subscribe();
   sb.channel("bans").on("postgres_changes",{event:"*",schema:"public",table:"radio_bans"},()=>loadBan()).subscribe();
   sb.channel("chat").on("postgres_changes",{event:"INSERT",schema:"public",table:"radio_messages"},e=>addMsg(e.new,true))
@@ -242,8 +242,11 @@ async function loadMine(){
   const r=await sb.from("radio_profiles").select("listen_seconds").eq("user_id",me.user_id).maybeSingle();
   if(r.data){mySecs=r.data.listen_seconds||0;drawReq()}
 }
+let reqSeq=0;
 async function loadReqs(){
+  const my=++reqSeq;
   const r=await sb.from("radio_requests").select("*").eq("status","pending").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:true}).limit(50);
+  if(my!==reqSeq)return;
   if(!r.error){reqs=r.data||[];drawReq()}
 }
 function tickReq(){
@@ -255,6 +258,7 @@ function tickReq(){
 }
 function drawReq(){
   if(!S||!me)return;
+  const live=reqs.filter(x=>x.status==="pending"&&new Date(x.expires_at)>new Date());
   let why="";
   if(S.mode!=="open")why="Requests are off while the owner has the radio on one frequency.";
   else if(!S.site_open)why="The station is closed right now.";
@@ -262,12 +266,12 @@ function drawReq(){
   else if(reqBan())why="You cannot make requests right now.";
   else if(isGuest())why="Pick your own name first (Change name) to request frequencies.";
   $("rwhy").textContent=why;$("rin").disabled=$("rbtn").disabled=!!why;
-  const mine=reqs.filter(x=>x.user_id===me.user_id),cap=mySecs>=1800?10:1;
+  const mine=live.filter(x=>x.user_id===me.user_id),cap=mySecs>=1800?10:1;
   $("rcap").textContent=why?"":"You can have "+(cap===10?"up to 10 requests":"1 request")+" waiting ("+mine.length+" used)."+(cap===1?" Listen for 30 minutes in total ("+Math.floor(mySecs/60)+" so far) to unlock up to 10 at a time.":"");
   const L=$("rlist");L.textContent="";
   if(S.mode==="open"){
-    if(!reqs.length)el(L,"div","No requests waiting.","note");
-    reqs.forEach(x=>{
+    if(!live.length)el(L,"div","No requests waiting.","note");
+    live.forEach(x=>{
       const own=x.user_id===me.user_id,d=el(L,"div",null,"rq"+(own?" mine":""));
       el(d,"span",fmt(x.freq_hz)+" MHz  ·  "+x.username+"  ·  "+ago(x.created_at));
       if(own){const b=el(d,"button","Cancel","alt");b.onclick=async()=>{const r=await sb.rpc("radio_cancel_request",{rid:x.id});if(r.error)$("rerr").textContent=r.error.message;loadReqs()}}
@@ -288,8 +292,11 @@ function scheduleRetune(){
   retune=setTimeout(()=>{retune=null;note("");if(listening)start()},4500);
 }
 function onReq(e){
-  loadReqs();
-  const n=e.new;if(!n||!me||e.eventType!=="UPDATE"||n.user_id!==me.user_id)return;
+  const n=e.new,o=e.old;
+  if(e.eventType==="DELETE"&&o)reqs=reqs.filter(x=>x.id!==o.id);
+  else if(n&&n.status!=="pending")reqs=reqs.filter(x=>x.id!==n.id);
+  drawReq();loadReqs();
+  if(!n||!me||e.eventType!=="UPDATE"||n.user_id!==me.user_id)return;
   const f=fmt(n.freq_hz)+" MHz";
   if(n.status==="accepted"){$("rmsg").textContent="Your request for "+f+" was accepted.";hz=n.freq_hz;draw();if(listening)scheduleRetune()}
   else if(n.status==="declined")$("rmsg").textContent="Your request for "+f+" was declined"+(n.note?" ("+n.note+")":"")+".";
