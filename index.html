@@ -61,6 +61,14 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 .support-row{display:flex;justify-content:flex-end;margin-top:12px}
 .support{display:inline-block;background:#ff38b8;color:#fff;text-decoration:none;font-weight:500;padding:9px 16px;border-radius:4px;border:1px solid #ff38b8}
 .support:hover{filter:brightness(.93)}
+.viz{margin:12px 0 4px}
+.vizbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.vizbar button{padding:4px 10px;font-size:14px}
+.vizbar button.alt[aria-pressed="true"]{background:var(--ink);color:var(--onink)}
+.vizbar label{font-size:14px;color:var(--mute);margin-left:auto;display:inline-flex;align-items:center;gap:6px}
+.vizbar input{padding:0;width:18px;height:18px}
+#vc{display:block;width:100%;height:160px;background:var(--field);border:1px solid var(--line);border-radius:4px}
+.viz.off #vc,.viz.off .vpick{display:none}
 </style></head><body>
 <header><h1>Luni Radio</h1>
 <div class="who"><span>You are <b id="me">...</b></span><button class="alt" id="rename">Change name</button>
@@ -74,6 +82,9 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 <div id="notice"></div>
 <div class="row"><button id="play">Listen</button><button class="alt" id="stop" disabled>Stop</button>
 <label>Volume <input id="vol" type="range" min="0" max="100" value="80"></label></div>
+<div class="viz" id="viz"><div class="vizbar"><span class="vpick" role="group" aria-label="Picture"><button class="alt" data-v="bars" aria-pressed="true">Spectrum</button> <button class="alt" data-v="gram" aria-pressed="false">Spectrogram</button> <button class="alt" data-v="wave" aria-pressed="false">Waveform</button></span>
+<label><input type="checkbox" id="vizon"> Show the sound</label></div>
+<canvas id="vc" role="img" aria-label="Live picture of the radio sound"></canvas><p class="note" id="vnote"></p></div>
 <div id="tune" class="hide"><div class="row"><label>Frequency (MHz) <input id="fin" inputmode="decimal" size="9"></label>
 <label>Mode <select id="mode"><option>NFM</option><option>WFM</option><option>AM</option></select></label>
 <button class="alt" id="set">Tune</button></div><p class="note" id="range"></p></div>
@@ -176,8 +187,14 @@ function start(){
     const a=$("a");
     let u=S.stream_url.replace(/\/+$/,"")+"/audio.wav?token="+encodeURIComponent(session.access_token);
     if(S.mode==="open")u+="&freq="+hz+"&mode="+mode;
-    a.src=u;a.volume=$("vol").value/100;
-    a.play().then(()=>{listening=true;note("");paintState();draw()}).catch(()=>diagnose(u));
+    if(V.on&&V.cors&&!V.src)a.crossOrigin="anonymous";else if(!V.cors&&!V.src)a.removeAttribute("crossorigin");   // the picture needs CORS
+    if(V.ctx&&V.ctx.state==="suspended")V.ctx.resume().catch(()=>{});
+    a.src=u;setVol();
+    a.play().then(()=>{listening=true;note("");paintState();draw();vHook();vRun();
+      if(V.retry){V.retry=false;vSay("The picture is not available from this station right now.")}}).catch(e=>{
+      if(a.crossOrigin&&!V.src&&e&&e.name!=="NotAllowedError"){V.cors=false;V.retry=true;start();return}   // maybe the picture is the problem: try once without it
+      if(V.retry){V.retry=false;V.cors=true}                                                                 // it was not: the station itself is the problem
+      diagnose(u)});
     clearTimeout(restart);restart=setTimeout(()=>{if(listening)start()},50*60*1000);
   });
 }
@@ -191,11 +208,11 @@ async function diagnose(u){
   stop(null);
 }
 function stop(msg,bad){
-  listening=false;clearTimeout(restart);clearTimeout(retune);retune=null;const a=$("a");a.pause();a.removeAttribute("src");a.load();
+  listening=false;V.until=performance.now()+1500;clearTimeout(restart);clearTimeout(retune);retune=null;const a=$("a");a.pause();a.removeAttribute("src");a.load();
   if(msg)note(msg,bad);paintState();$("play").disabled=!S||!S.site_open||!S.stream_url||activeBan();
 }
-$("play").onclick=start;$("stop").onclick=()=>stop();
-$("vol").oninput=()=>{$("a").volume=$("vol").value/100};
+$("play").onclick=()=>{vCtx();start()};$("stop").onclick=()=>stop();
+$("vol").oninput=setVol;
 $("a").onerror=()=>{if(listening&&!retune)stop("Lost the station. It may be offline, or you were removed.",true)};
 $("a").onended=()=>{if(listening)stop("The stream ended.")};
 
@@ -326,6 +343,113 @@ function onReq(e){
   else if(n.status==="covered")$("rmsg").textContent=f+" is now inside the radio's range. Tune to it.";
   else if(n.status==="expired")$("rmsg").textContent="Your request for "+f+" expired.";
 }
-$("theme").onclick=toggleTheme;setTheme(document.documentElement.getAttribute("data-theme"),false);
+
+/* ---------- the picture of what you hear: spectrum, spectrogram, waveform (all drawn in this browser) ---------- */
+const V={ctx:null,an:null,src:null,gain:null,cors:true,view:"bars",on:true,raf:0,t:0,until:0,W:0,H:0,dpr:1,
+  fd:null,td:null,disp:null,cap:null,capv:null,hold:null,edges:null,rows:null,wv:null,ws:1,acc:0,off:null,lut:null,theme:"",col:{}};
+const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+(function(){let o=null,v=null;try{o=localStorage.getItem("luni-viz");v=localStorage.getItem("luni-viz-view")}catch(e){}
+  V.on=o?o==="on":!iOS;if(v==="bars"||v==="gram"||v==="wave")V.view=v})();
+const DB_LO=-95,DB_HI=-20,F_LO=60;
+function vSay(t){$("vnote").textContent=t||""}
+function setVol(){const v=$("vol").value/100,a=$("a");if(V.gain){V.gain.gain.value=v;a.volume=1}else a.volume=v}
+function vCtx(){   // call from a tap: browsers only allow sound to start from one
+  if(!V.on||!V.cors)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  try{if(!V.ctx)V.ctx=new AC();if(V.ctx.state==="suspended")V.ctx.resume().catch(()=>{})}catch(e){V.ctx=null}
+}
+function vHook(){
+  if(V.src||!V.on||!V.ctx||V.ctx.state!=="running"||!$("a").crossOrigin)return;
+  try{V.src=V.ctx.createMediaElementSource($("a"));V.an=V.ctx.createAnalyser();V.an.fftSize=4096;V.an.smoothingTimeConstant=0;
+    V.an.minDecibels=-120;V.an.maxDecibels=0;V.gain=V.ctx.createGain();
+    V.src.connect(V.an);V.an.connect(V.gain);V.gain.connect(V.ctx.destination);setVol();V.rows=null;V.edges=null}
+  catch(e){V.src=null;V.an=null;V.gain=null;vSay("The picture is not available in this browser.")}
+}
+function vColors(){
+  const t=document.documentElement.getAttribute("data-theme")||"";if(t===V.theme&&V.lut)return;V.theme=t;
+  const cs=getComputedStyle(document.documentElement),g=k=>cs.getPropertyValue(k).trim();
+  V.col={bg:g("--field"),line:g("--line"),mute:g("--mute"),teal:g("--teal"),needle:g("--needle")};
+  const hex=h=>{h=h.replace("#","");if(h.length===3)h=h.replace(/./g,"$&$&");const n=parseInt(h,16);return[n>>16&255,n>>8&255,n&255]};
+  const stops=[hex(V.col.bg),hex(V.col.teal),hex(V.col.needle),[255,214,90]],lut=new Uint8ClampedArray(256*3);
+  for(let i=0;i<256;i++){const x=i/255*(stops.length-1),k=Math.min(stops.length-2,Math.floor(x)),f=x-k;
+    for(let c=0;c<3;c++)lut[i*3+c]=stops[k][c]+(stops[k+1][c]-stops[k][c])*f}
+  V.lut=lut;V.off=null;
+}
+function vSize(){
+  const cv=$("vc"),r=cv.getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1),W=Math.max(1,Math.round(r.width*dpr)),H=Math.max(1,Math.round(r.height*dpr));
+  if(W===V.W&&H===V.H&&V.edges&&V.rows&&V.off)return;
+  V.W=W;V.H=H;V.dpr=dpr;cv.width=W;cv.height=H;
+  const sr=V.ctx?V.ctx.sampleRate:48000,bins=2048,res=sr/4096,top=Math.min(16000,sr/2),nb=Math.max(24,Math.min(64,Math.floor(r.width/12)));
+  const bin=f=>Math.min(bins-1,Math.max(1,Math.round(f/res)));
+  V.edges=[];for(let i=0;i<nb;i++){const a=F_LO*Math.pow(top/F_LO,i/nb),b=F_LO*Math.pow(top/F_LO,(i+1)/nb);V.edges.push([bin(a),Math.max(bin(a)+1,bin(b))])}
+  V.rows=new Int32Array(H*2);for(let y=0;y<H;y++){const a=F_LO*Math.pow(top/F_LO,(H-1-y)/H),b=F_LO*Math.pow(top/F_LO,(H-y)/H);V.rows[y*2]=bin(a);V.rows[y*2+1]=Math.max(bin(a)+1,bin(b))}
+  V.top=top;
+  if(!V.disp||V.disp.length!==nb){V.disp=new Float32Array(nb);V.cap=new Float32Array(nb);V.capv=new Float32Array(nb);V.hold=new Float32Array(nb)}
+  V.off=document.createElement("canvas");V.off.width=W;V.off.height=H;const o=V.off.getContext("2d");o.fillStyle=V.col.bg;o.fillRect(0,0,W,H);
+}
+const ease=(cur,nw,up,down,dt)=>cur+(nw-cur)*(1-Math.exp(-dt/(nw>cur?up:down)));
+const lvl=d=>{const x=(d-DB_LO)/(DB_HI-DB_LO);return x>0?(x<1?x:1):0};
+function vAxis(c,vertical){
+  const {W,H,dpr,top}=V;c.font=(11*dpr)+"px 'IBM Plex Sans',sans-serif";c.fillStyle=V.col.mute;
+  [[100,"100"],[1000,"1k"],[10000,"10k"]].forEach(([f,t])=>{if(f>top)return;const p=Math.log(f/F_LO)/Math.log(top/F_LO);
+    if(vertical){c.textAlign="left";c.textBaseline="middle";c.fillText(t+" Hz",4*dpr,H-p*H)}
+    else{c.textAlign="center";c.textBaseline="bottom";c.fillText(t,p*W,H-2*dpr)}});
+}
+function vFrame(now){
+  V.raf=0;if(!V.on||document.hidden)return;
+  const dt=V.t?Math.min(.1,Math.max(.001,(now-V.t)/1000)):1/60;V.t=now;
+  vColors();vSize();
+  const cv=$("vc"),c=cv.getContext("2d"),{W,H,dpr}=V,live=listening&&V.an&&V.ctx&&V.ctx.state==="running";
+  if(live){if(!V.fd){V.fd=new Float32Array(V.an.frequencyBinCount);V.td=new Float32Array(V.an.fftSize)}V.an.getFloatFrequencyData(V.fd)}
+  const fd=V.fd,val=(lo,hi)=>{let m=-200;for(let k=lo;k<hi;k++)if(fd[k]>m)m=fd[k];return isFinite(m)?m:-200};
+  c.setTransform(1,0,0,1,0,0);
+  if(V.view==="bars"){
+    const n=V.edges.length,bw=W/n;c.fillStyle=V.col.bg;c.fillRect(0,0,W,H);
+    c.fillStyle=V.col.line;for(let k=1;k<4;k++)c.fillRect(0,Math.round(H*k/4),W,Math.max(1,dpr>>1));
+    for(let i=0;i<n;i++){
+      const v=live?lvl(val(V.edges[i][0],V.edges[i][1])):0;V.disp[i]=ease(V.disp[i],v,.025,.18,dt);
+      if(V.disp[i]>=V.cap[i]){V.cap[i]=V.disp[i];V.hold[i]=.5;V.capv[i]=0}
+      else{V.hold[i]-=dt;if(V.hold[i]<=0){V.capv[i]+=2.5*dt;V.cap[i]=Math.max(V.disp[i],V.cap[i]-V.capv[i]*dt)}}
+      const x=Math.round(i*bw+bw*.12),w=Math.max(1,Math.round(bw*.76)),h=Math.round(V.disp[i]*(H-14*dpr));
+      c.fillStyle=V.col.teal;c.fillRect(x,H-h,w,h);
+      if(V.cap[i]>.005){c.fillStyle=V.col.needle;c.fillRect(x,Math.round(H-V.cap[i]*(H-14*dpr))-2*dpr,w,2*dpr)}
+    }
+    vAxis(c,false);
+  }else if(V.view==="gram"){
+    const o=V.off.getContext("2d");V.acc+=dt*50*dpr;const s=Math.floor(V.acc);
+    if(s>0){V.acc-=s;o.drawImage(V.off,s,0,W-s,H,0,0,W-s,H);
+      const img=o.createImageData(s,H),d=img.data,L=V.lut;
+      for(let y=0;y<H;y++){const q=live?Math.round(lvl(val(V.rows[y*2],V.rows[y*2+1]))*255):0;
+        for(let x=0;x<s;x++){const p=(y*s+x)*4;d[p]=L[q*3];d[p+1]=L[q*3+1];d[p+2]=L[q*3+2];d[p+3]=255}}
+      o.putImageData(img,W-s,0)}
+    c.drawImage(V.off,0,0);vAxis(c,true);
+  }else{
+    const N=256;if(!V.wv)V.wv=new Float32Array(N);
+    if(live){V.an.getFloatTimeDomainData(V.td);const td=V.td,len=2048;let i0=0,best=-1;
+      for(let i=1;i<1024;i++){const a=td[i-1],b=td[i];if(a<=0&&b>0&&b-a>best){best=b-a;i0=i}}   // start on a rising zero crossing, like a scope
+      let pk=.02;for(let i=0;i<len;i++){const v=Math.abs(td[i0+i]);if(v>pk)pk=v}
+      V.ws=ease(V.ws,Math.min(8,.9/pk),.6,.6,dt);const k=1-Math.exp(-dt/.03);
+      for(let j=0;j<N;j++){let m=0;for(let q=0;q<8;q++)m+=td[i0+j*8+q];V.wv[j]+=(m/8*V.ws-V.wv[j])*k}}
+    else{const f=Math.exp(-dt/.15);for(let j=0;j<N;j++)V.wv[j]*=f}
+    c.fillStyle=V.col.bg;c.fillRect(0,0,W,H);c.fillStyle=V.col.line;c.fillRect(0,Math.round(H/2),W,Math.max(1,dpr>>1));
+    c.strokeStyle=V.col.teal;c.lineWidth=2*dpr;c.lineJoin="round";c.beginPath();
+    for(let j=0;j<N;j++){const x=j/(N-1)*W,y=H/2-Math.max(-1,Math.min(1,V.wv[j]))*(H/2-4*dpr);j?c.lineTo(x,y):c.moveTo(x,y)}c.stroke();
+  }
+  if(!listening&&!V.src&&V.on&&!$("vnote").textContent)vSay(iOS?"Shows here while you listen. On iPhone and iPad, the sound may stop when the screen locks while this is on.":"Shows here while you listen.");
+  if(listening&&/^Shows here/.test($("vnote").textContent))vSay("");
+  if(listening||now<V.until)V.raf=requestAnimationFrame(vFrame);else V.t=0;
+}
+function vRun(){if(V.on&&!V.raf&&!document.hidden)V.raf=requestAnimationFrame(vFrame)}
+function vShow(){
+  $("viz").classList.toggle("off",!V.on);$("vizon").checked=V.on;
+  document.querySelectorAll(".vpick button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===V.view)));
+  if(!V.on)vSay("");V.until=performance.now()+300;vRun();
+}
+$("vizon").onchange=()=>{V.on=$("vizon").checked;try{localStorage.setItem("luni-viz",V.on?"on":"off")}catch(e){}
+  vSay("");vShow();if(V.on){vCtx();if(listening&&!V.src&&V.cors)start()}};   // reconnect once so the picture can see the sound
+document.querySelectorAll(".vpick button").forEach(b=>b.onclick=()=>{V.view=b.dataset.v;V.acc=0;try{localStorage.setItem("luni-viz-view",V.view)}catch(e){}vShow()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){V.t=0;vRun()}});
+addEventListener("resize",()=>{V.until=performance.now()+300;vRun()});
+vShow();
+$("theme").onclick=()=>{toggleTheme();V.until=performance.now()+300;vRun()};setTheme(document.documentElement.getAttribute("data-theme"),false);
 boot();
 </script></body></html>
