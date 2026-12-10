@@ -5,10 +5,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=IBM+Plex+Sans:wght@400;500&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)})()</script>
 <style>
-:root{--bg:#e4e9e5;--panel:#f4f6f3;--ink:#17232b;--mute:#5d6b70;--line:#bcc8c4;--teal:#1f6f78;--needle:#c8322b;--ok:#2b7a4b;--field:#fff;--on-ink:#fff;--warn-bg:#fff3cd;--warn-line:#d4a72c;--bad-bg:#fde2e0;--ann-bg:#e6f1f2;color-scheme:light}
-@media(min-width:0){:root[data-theme="dark"]{--bg:#12191d;--panel:#1b252b;--ink:#e3ebe8;--mute:#9aaaa9;--line:#34444a;--teal:#4fb3be;--needle:#ff6b62;--ok:#5cc08a;--field:#101619;--on-ink:#12191d;--warn-bg:#3a3118;--warn-line:#b8923a;--bad-bg:#3d1d1b;--ann-bg:#1d3438;color-scheme:dark}}
+:root{--bg:#e4e9e5;--panel:#f4f6f3;--ink:#17232b;--mute:#5d6b70;--line:#bcc8c4;--teal:#1f6f78;--needle:#c8322b;--ok:#2b7a4b}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "IBM Plex Sans",sans-serif}
 :focus-visible{outline:3px solid var(--teal);outline-offset:2px}
@@ -24,25 +22,23 @@ h2{margin:0 0 10px;font:700 20px "Barlow Condensed",sans-serif}
 .state{display:inline-flex;align-items:center;gap:8px;font-weight:500}
 .dot{width:12px;height:12px;border-radius:50%;background:var(--mute)}
 .on .dot{background:var(--needle);box-shadow:0 0 0 4px #c8322b33}
-button,input,select{font:inherit;padding:9px 12px;border:1px solid var(--ink);border-radius:4px;background:var(--field);color:var(--ink)}
-button{cursor:pointer;background:var(--ink);color:var(--on-ink)}button.alt{background:var(--field);color:var(--ink)}
+button,input,select{font:inherit;padding:9px 12px;border:1px solid var(--ink);border-radius:4px;background:#fff;color:var(--ink)}
+button{cursor:pointer;background:var(--ink);color:#fff}button.alt{background:#fff;color:var(--ink)}
 button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}
 .note{color:var(--mute);font-size:14px;margin:6px 0}
-.alert{background:var(--warn-bg);border:1px solid var(--warn-line);padding:8px 10px;border-radius:4px;margin:8px 0}
-.bad{background:var(--bad-bg);border-color:var(--needle)}
-#log{height:46vh;min-height:260px;overflow-y:auto;border:1px solid var(--line);background:var(--field);border-radius:4px;padding:8px}
+.alert{background:#fff3cd;border:1px solid #d4a72c;padding:8px 10px;border-radius:4px;margin:8px 0}
+.bad{background:#fde2e0;border-color:var(--needle)}
+#log{height:46vh;min-height:260px;overflow-y:auto;border:1px solid var(--line);background:#fff;border-radius:4px;padding:8px}
 .msg{padding:3px 0;word-break:break-word}.msg b{font-weight:500}
 .tag{color:var(--needle);font-weight:700}
-.msg.ann{background:var(--ann-bg);border-left:4px solid var(--teal);padding:6px 8px;margin:4px 0}
+.msg.ann{background:#e6f1f2;border-left:4px solid var(--teal);padding:6px 8px;margin:4px 0}
 .msg time{color:var(--mute);font-size:12px;margin-right:6px}
 .hide{display:none}
-#theme{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0}
-#theme svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.reqbox{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
-.reqbox h3{margin:0 0 6px;font:700 18px "Barlow Condensed",sans-serif}
-.rq{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;font-size:14px;border-bottom:1px solid var(--line)}
-.rq button{padding:3px 8px;font-size:13px}.rq.mine{font-weight:500}
+.reqs{grid-column:1/-1}
+#rlog{height:30vh;min-height:170px;overflow-y:auto;border:1px solid var(--line);background:#fff;border-radius:4px;padding:8px}
+.msg button{padding:1px 8px;font-size:12px;margin-left:6px}
+.st-ok{color:var(--ok);font-weight:500}.st-no{color:var(--needle)}.st-wait{color:var(--mute)}
 .dev{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 .dev p{margin:0 0 8px;font-size:14px;color:var(--mute)}
 .dev strong{color:var(--ink);font-weight:500}
@@ -51,7 +47,7 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 .support:hover{filter:brightness(.93)}
 </style></head><body>
 <header><h1>Luni Radio</h1>
-<div class="who"><span>You are <b id="me">...</b></span><button class="alt" id="rename">Change name</button><button class="alt" id="theme" type="button"></button></div></header>
+<div class="who"><span>You are <b id="me">...</b></span><button class="alt" id="rename">Change name</button></div></header>
 <main>
 <section aria-labelledby="h-listen"><h2 id="h-listen">Listen</h2>
 <div class="dial"><span id="freq">---.---</span><small>MHz</small></div>
@@ -62,11 +58,6 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 <div id="tune" class="hide"><div class="row"><label>Frequency (MHz) <input id="fin" inputmode="decimal" size="9"></label>
 <label>Mode <select id="mode"><option>NFM</option><option>WFM</option><option>AM</option></select></label>
 <button class="alt" id="set">Tune</button></div><p class="note" id="range"></p></div>
-<div class="reqbox"><h3>Request a frequency</h3>
-<p class="note">The radio can only listen to one range about 200 kHz wide at a time. Ask for a frequency and, once your request is accepted, the range moves there for everyone.</p>
-<p class="note" id="rwhy"></p><p class="note" id="rauto"></p><p class="note" id="rcap"></p>
-<form id="rf" class="row"><label>Frequency (MHz) <input id="rin" inputmode="decimal" size="9" autocomplete="off"></label><button id="rbtn">Request</button></form>
-<p class="note" id="rerr"></p><p class="note" id="rmsg"></p><div id="rlist"></div></div>
 <p class="note" id="lock"></p><p class="note"><span id="count">0</span> listening now. This is not a warning system: keep alerts on and own a real weather radio.</p>
 <div class="dev">
 <p><strong>At the moment you can only listen to a 200 MHz range.</strong></p>
@@ -77,7 +68,13 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 <audio id="a" preload="none"></audio></section>
 <section aria-labelledby="h-chat"><h2 id="h-chat">Chat</h2><div id="log" role="log" aria-live="polite"></div>
 <form id="cf" class="row"><input id="ci" maxlength="300" placeholder="Say something" style="flex:1;min-width:0" autocomplete="off"><button>Send</button></form>
-<p class="note" id="cerr"></p></section></main>
+<p class="note" id="cerr"></p></section>
+<section class="reqs" aria-labelledby="h-req"><h2 id="h-req">Requests</h2>
+<p class="note">The radio can only listen to one range about 200 kHz wide at a time. Ask for a frequency and, once your request is accepted, the range moves there for everyone. Everyone can see every request.</p>
+<p class="note" id="rwhy"></p><p class="note" id="rauto"></p><p class="note" id="rcap"></p>
+<div id="rlog" role="log" aria-live="polite"></div>
+<form id="rf" class="row"><label>Frequency (MHz) <input id="rin" inputmode="decimal" size="9" autocomplete="off"></label><button id="rbtn">Request</button></form>
+<p class="note" id="rerr"></p><p class="note" id="rmsg"></p></section></main>
 <dialog id="ol" style="border:2px solid var(--ink);border-radius:6px;padding:18px;background:var(--panel);color:var(--ink)">
 <form id="olf" method="dialog"><h2>Owner login</h2>
 <div class="row"><label>Email <input id="oe" type="email" autocomplete="username" required></label></div>
@@ -88,11 +85,7 @@ button:disabled,input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
 const SB_URL="https://jmbpnojablrsqvmyjaru.supabase.co",SB_KEY="sb_publishable_PmCK_JeZ_OT9FCftEXrulQ_UxKQ8Eak";
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const $=i=>document.getElementById(i);
-const SUN='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',MOON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
-function paintTheme(){const d=document.documentElement.getAttribute("data-theme")==="dark",b=$("theme");b.innerHTML=d?SUN:MOON;b.setAttribute("aria-label",d?"Switch to light mode":"Switch to dark mode");b.title=d?"Light mode":"Dark mode"}
-$("theme").onclick=()=>{const n=document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}paintTheme()};
-paintTheme();
-let me=null,S=null,ban=null,listening=false,hz=null,mode="NFM",restart=null,reqs=[],mySecs=0,retune=null;
+let me=null,S=null,ban=null,listening=false,hz=null,mode="NFM",restart=null,reqs=[],mySecs=0,retune=null,lastMove=null;
 const HALF=100000,half=()=>Math.min(S.window_hz/2,HALF);
 
 function el(p,t,txt,cls){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;p.appendChild(e);return e}
@@ -108,7 +101,7 @@ async function boot(){
   const p=await sb.rpc("radio_ensure_profile");
   if(p.error){note(p.error.message,true);return}
   me=p.data;$("me").textContent=me.username;
-  await loadSettings();await loadBan();await loadChat();await loadMine();await loadReqs();count();setInterval(count,20000);setInterval(loadMine,60000);setInterval(loadReqs,15000);setInterval(tickReq,1000);
+  await loadSettings();await loadBan();await loadChat();await loadMine();await loadReqs();count();setInterval(count,20000);setInterval(loadMine,60000);setInterval(tickReq,1000);
   sb.channel("settings").on("postgres_changes",{event:"*",schema:"public",table:"radio_settings"},()=>loadSettings()).subscribe();
   sb.channel("bans").on("postgres_changes",{event:"*",schema:"public",table:"radio_bans"},()=>loadBan()).subscribe();
   sb.channel("chat").on("postgres_changes",{event:"INSERT",schema:"public",table:"radio_messages"},e=>addMsg(e.new,true))
@@ -237,17 +230,14 @@ $("olf").onsubmit=async e=>{
 /* ---------- frequency requests ---------- */
 const isGuest=()=>!me||/^guest_/i.test(me.username);
 const fm=m=>m>=60&&m%60===0?(m/60)+" h":m+" min";
-function ago(t){const m=Math.max(0,Math.round((Date.now()-new Date(t))/60000));return m<1?"just now":m<60?m+" min ago":Math.floor(m/60)+" h ago"}
+const how=by=>by==="auto"?"auto-accepted":"accepted by the owner";
 async function loadMine(){
   const r=await sb.from("radio_profiles").select("listen_seconds").eq("user_id",me.user_id).maybeSingle();
   if(r.data){mySecs=r.data.listen_seconds||0;drawReq()}
 }
-let reqSeq=0;
 async function loadReqs(){
-  const my=++reqSeq;
-  const r=await sb.from("radio_requests").select("*").eq("status","pending").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:true}).limit(50);
-  if(my!==reqSeq)return;
-  if(!r.error){reqs=r.data||[];drawReq()}
+  const r=await sb.from("radio_requests").select("*").order("created_at",{ascending:false}).limit(60);
+  if(!r.error){reqs=(r.data||[]).reverse();drawReq()}
 }
 function tickReq(){
   const a=$("rauto");if(!S||S.mode!=="open"){a.textContent="";return}
@@ -256,9 +246,15 @@ function tickReq(){
   if(S.req_auto_next){const s=Math.max(0,Math.round((new Date(S.req_auto_next)-Date.now())/1000));t+=" Next one in "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+"."}
   a.textContent=t;
 }
+function reqState(x){
+  if(x.status==="pending")return new Date(x.expires_at)<new Date()?["expired","wait"]:["waiting","wait"];
+  if(x.status==="accepted")return [how(x.decided_by),"ok"];
+  if(x.status==="declined")return ["declined"+(x.note?" ("+x.note+")":""),"no"];
+  if(x.status==="covered")return ["already inside the range","wait"];
+  return [x.status,"wait"];
+}
 function drawReq(){
   if(!S||!me)return;
-  const live=reqs.filter(x=>x.status==="pending"&&new Date(x.expires_at)>new Date());
   let why="";
   if(S.mode!=="open")why="Requests are off while the owner has the radio on one frequency.";
   else if(!S.site_open)why="The station is closed right now.";
@@ -266,17 +262,17 @@ function drawReq(){
   else if(reqBan())why="You cannot make requests right now.";
   else if(isGuest())why="Pick your own name first (Change name) to request frequencies.";
   $("rwhy").textContent=why;$("rin").disabled=$("rbtn").disabled=!!why;
-  const mine=live.filter(x=>x.user_id===me.user_id),cap=mySecs>=1800?10:1;
-  $("rcap").textContent=why?"":"You can have "+(cap===10?"up to 10 requests":"1 request")+" waiting ("+mine.length+" used)."+(cap===1?" Listen for 30 minutes in total ("+Math.floor(mySecs/60)+" so far) to unlock up to 10 at a time.":"");
-  const L=$("rlist");L.textContent="";
-  if(S.mode==="open"){
-    if(!live.length)el(L,"div","No requests waiting.","note");
-    live.forEach(x=>{
-      const own=x.user_id===me.user_id,d=el(L,"div",null,"rq"+(own?" mine":""));
-      el(d,"span",fmt(x.freq_hz)+" MHz  ·  "+x.username+"  ·  "+ago(x.created_at));
-      if(own){const b=el(d,"button","Cancel","alt");b.onclick=async()=>{const r=await sb.rpc("radio_cancel_request",{rid:x.id});if(r.error)$("rerr").textContent=r.error.message;loadReqs()}}
-    });
-  }
+  const used=reqs.filter(x=>x.user_id===me.user_id&&x.status==="pending"&&new Date(x.expires_at)>new Date()).length,cap=mySecs>=1800?10:1;
+  $("rcap").textContent=why?"":"You can have "+(cap===10?"up to 10 requests":"1 request")+" waiting ("+used+" used)."+(cap===1?" Listen for 30 minutes in total ("+Math.floor(mySecs/60)+" so far) to unlock up to 10 at a time.":"");
+  const log=$("rlog"),stick=log.scrollTop+log.clientHeight>=log.scrollHeight-40;log.textContent="";
+  if(!reqs.length)el(log,"div","No requests yet.","note");
+  reqs.forEach(x=>{
+    const [txt,cls]=reqState(x),d=el(log,"div",null,"msg");
+    el(d,"time",new Date(x.created_at).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}));
+    el(d,"b",x.username);el(d,"span"," requested "+fmt(x.freq_hz)+" MHz: ");el(d,"span",txt,"st-"+cls);
+    if(x.user_id===me.user_id&&txt==="waiting"){const b=el(d,"button","Cancel","alt");b.onclick=async()=>{const r=await sb.rpc("radio_cancel_request",{rid:x.id});if(r.error)$("rerr").textContent=r.error.message;loadReqs()}}
+  });
+  if(stick)log.scrollTop=log.scrollHeight;
   tickReq();
 }
 $("rf").onsubmit=async e=>{
@@ -287,18 +283,21 @@ $("rf").onsubmit=async e=>{
   if(r.error)$("rerr").textContent=r.error.message;
   else{$("rin").value="";$("rmsg").textContent="Request sent for "+fmt(r.data.freq_hz)+" MHz.";loadReqs()}
 };
+function moveText(){
+  const m=lastMove&&Date.now()-lastMove.at<15000?lastMove:null;
+  return m?"Radio is moving to "+fmt(m.freq)+" MHz per request of "+m.name+" ("+how(m.by)+"). Retuning...":"Radio is moving to "+fmt(S.center_hz)+" MHz. Retuning...";
+}
 function scheduleRetune(){
-  clearTimeout(retune);note("The owner moved the radio. Retuning...");
+  clearTimeout(retune);note(moveText());
   retune=setTimeout(()=>{retune=null;note("");if(listening)start()},4500);
 }
 function onReq(e){
-  const n=e.new,o=e.old;
-  if(e.eventType==="DELETE"&&o)reqs=reqs.filter(x=>x.id!==o.id);
-  else if(n&&n.status!=="pending")reqs=reqs.filter(x=>x.id!==n.id);
-  drawReq();loadReqs();
-  if(!n||!me||e.eventType!=="UPDATE"||n.user_id!==me.user_id)return;
+  loadReqs();
+  const n=e.new;if(!n||!me||e.eventType!=="UPDATE")return;
+  if(n.status==="accepted"){lastMove={freq:n.freq_hz,name:n.username,by:n.decided_by,at:Date.now()};if(retune)note(moveText())}
+  if(n.user_id!==me.user_id)return;
   const f=fmt(n.freq_hz)+" MHz";
-  if(n.status==="accepted"){$("rmsg").textContent="Your request for "+f+" was accepted.";hz=n.freq_hz;draw();if(listening)scheduleRetune()}
+  if(n.status==="accepted"){$("rmsg").textContent="Your request for "+f+" was "+how(n.decided_by)+".";hz=n.freq_hz;draw();if(listening)scheduleRetune()}
   else if(n.status==="declined")$("rmsg").textContent="Your request for "+f+" was declined"+(n.note?" ("+n.note+")":"")+".";
   else if(n.status==="covered")$("rmsg").textContent=f+" is now inside the radio's range. Tune to it.";
   else if(n.status==="expired")$("rmsg").textContent="Your request for "+f+" expired.";
